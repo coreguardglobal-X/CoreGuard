@@ -19,6 +19,9 @@ export const OUTCOME_CLASSES = Object.freeze(["LANDED", "NOT_LANDED", "UNKNOWN",
 
 function isStr(v) { return typeof v === "string" && v.length > 0; }
 function isInt(n) { return Number.isInteger(n) && Number.isFinite(n); }
+// Canonical unsigned decimal string: digits, optional fraction, no sign/spaces/exponent/leading zeros.
+const CANONICAL_DECIMAL_RE = /^(0|[1-9]\d*)(\.\d+)?$/;
+function isCanonicalDecimal(v) { return typeof v === "string" && CANONICAL_DECIMAL_RE.test(v); }
 function bad(code, field, detail) { return { code, field, detail }; }
 
 export function validateIntentBinding(intent) {
@@ -26,6 +29,7 @@ export function validateIntentBinding(intent) {
   if (!intent || typeof intent !== "object") return { ok: false, errors: [bad("INTENT_MISSING", "intent", "intent object required")] };
   if (!isStr(intent.intentId)) errors.push(bad("INTENT_ID_MISSING", "intent.intentId", "required"));
   if (!isStr(intent.amount)) errors.push(bad("AMOUNT_MISSING", "intent.amount", "required decimal/string amount"));
+  else if (!isCanonicalDecimal(intent.amount)) errors.push(bad("AMOUNT_INVALID", "intent.amount", "must be a canonical unsigned decimal string like \"10.00\""));
   if (!isStr(intent.asset)) errors.push(bad("ASSET_MISSING", "intent.asset", "required"));
   if (!isStr(intent.payee)) errors.push(bad("PAYEE_MISSING", "intent.payee", "required"));
   if (intent.payer !== undefined && !isStr(intent.payer)) errors.push(bad("PAYER_INVALID", "intent.payer", "must be string when present"));
@@ -44,6 +48,7 @@ export function validateAuthorization(auth) {
   if (!isInt(auth.validUntil)) errors.push(bad("AUTH_VALID_UNTIL_INVALID", "authorization.validUntil", "unix seconds int required"));
   if (auth.validFrom !== undefined && !isInt(auth.validFrom)) errors.push(bad("AUTH_VALID_FROM_INVALID", "authorization.validFrom", "unix seconds int when present"));
   if (!isStr(auth.amount)) errors.push(bad("AUTH_AMOUNT_MISSING", "authorization.amount", "required"));
+  else if (!isCanonicalDecimal(auth.amount)) errors.push(bad("AUTH_AMOUNT_INVALID", "authorization.amount", "must be a canonical unsigned decimal string like \"10.00\""));
   if (!isStr(auth.payee)) errors.push(bad("AUTH_PAYEE_MISSING", "authorization.payee", "required"));
   if (!isStr(auth.asset)) errors.push(bad("AUTH_ASSET_MISSING", "authorization.asset", "required"));
   return { ok: errors.length === 0, errors, normalized: errors.length ? null : {
@@ -63,6 +68,7 @@ export function validateMoneyEvidence(ev) {
   if (!isInt(ev.observedAt)) errors.push(bad("EVIDENCE_OBSERVED_AT_INVALID", "evidence.observedAt", "unix seconds int required"));
   if (!isStr(ev.source)) errors.push(bad("EVIDENCE_SOURCE_MISSING", "evidence.source", "required"));
   if (!isStr(ev.intentId)) errors.push(bad("EVIDENCE_INTENT_MISSING", "evidence.intentId", "required"));
+  if (ev.amount !== undefined && (!isStr(ev.amount) || !isCanonicalDecimal(ev.amount))) errors.push(bad("EVIDENCE_AMOUNT_INVALID", "evidence.amount", "must be a canonical unsigned decimal string like \"10.00\" when present"));
   // rail-specific minimums
   if (ev.rail === "base") {
     if (!isStr(ev.txHash)) errors.push(bad("BASE_TXHASH_MISSING", "evidence.txHash", "required for base rail"));
@@ -76,7 +82,7 @@ export function validateMoneyEvidence(ev) {
   const normalized = errors.length ? null : {
     evidenceId: ev.evidenceId, kind: ev.kind, rail: ev.rail, outcome: ev.outcome,
     observedAt: ev.observedAt, source: ev.source, intentId: ev.intentId,
-    amount: isStr(ev.amount) ? ev.amount : null, asset: isStr(ev.asset) ? ev.asset : null, payee: isStr(ev.payee) ? ev.payee : null,
+    amount: isCanonicalDecimal(ev.amount) ? ev.amount : null, asset: isStr(ev.asset) ? ev.asset : null, payee: isStr(ev.payee) ? ev.payee : null,
     txHash: ev.txHash || null, blockNumber: ev.blockNumber ?? null, confirmations: ev.confirmations ?? null,
     objectId: ev.objectId || null, eventType: ev.eventType || null,
     proof: ev.proof && typeof ev.proof === "object" ? ev.proof : null,

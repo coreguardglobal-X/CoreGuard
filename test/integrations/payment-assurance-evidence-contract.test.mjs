@@ -155,3 +155,44 @@ test("8) Intent/authorization binding fails closed on drift", () => {
   assert.equal(r.ok, false);
   assert.ok(r.errors.some(e=>e.code==="BINDING_AMOUNT_MISMATCH"));
 });
+
+test("9) Amounts require canonical unsigned decimal strings across contract shapes", () => {
+  const validAmounts = ["0", "10", "10.00", "0.5", "123456789012345678901234567890.123456789"];
+  for (const amount of validAmounts) {
+    const intent = contract.validateIntentBinding({ intentId:"i1", amount, asset:"USDC", payee:"0xpay", rail:"base" });
+    assert.equal(intent.ok, true, `intent amount ${amount} should be valid`);
+    const auth = contract.validateAuthorization({ authorizationId:"a1", intentId:"i1", validUntil:2000, amount, asset:"USDC", payee:"0xpay" });
+    assert.equal(auth.ok, true, `auth amount ${amount} should be valid`);
+    const ev = contract.validateMoneyEvidence({ evidenceId:"ev1", kind:"synthetic", rail:"generic", outcome:"LANDED", observedAt:100, source:"test", intentId:"i1", amount });
+    assert.equal(ev.ok, true, `evidence amount ${amount} should be valid`);
+    assert.equal(ev.normalized.amount, amount);
+  }
+
+  const invalidAmounts = [" ", "01", "00.5", "+10.00", "-1", "1e3", "1.2.3", "10,00", ".5", "10.", "0x10", "NaN", "Infinity", "10 ", " 10", "10.0a"];
+  for (const amount of invalidAmounts) {
+    const intent = contract.validateIntentBinding({ intentId:"i1", amount, asset:"USDC", payee:"0xpay", rail:"base" });
+    assert.equal(intent.ok, false, `intent amount ${JSON.stringify(amount)} must be rejected`);
+    assert.ok(intent.errors.some(e => e.code === "AMOUNT_INVALID"));
+    const auth = contract.validateAuthorization({ authorizationId:"a1", intentId:"i1", validUntil:2000, amount, asset:"USDC", payee:"0xpay" });
+    assert.equal(auth.ok, false, `auth amount ${JSON.stringify(amount)} must be rejected`);
+    assert.ok(auth.errors.some(e => e.code === "AUTH_AMOUNT_INVALID"));
+    const ev = contract.validateMoneyEvidence({ evidenceId:"ev1", kind:"synthetic", rail:"generic", outcome:"LANDED", observedAt:100, source:"test", intentId:"i1", amount });
+    assert.equal(ev.ok, false, `evidence amount ${JSON.stringify(amount)} must be rejected`);
+    assert.ok(ev.errors.some(e => e.code === "EVIDENCE_AMOUNT_INVALID"));
+  }
+
+  // Empty and non-string amounts fail closed instead of being coerced.
+  assert.equal(contract.validateIntentBinding({ intentId:"i1", amount:"", asset:"USDC", payee:"0xpay" }).ok, false);
+  assert.equal(contract.validateAuthorization({ authorizationId:"a1", intentId:"i1", validUntil:2000, amount:"", asset:"USDC", payee:"0xpay" }).ok, false);
+  assert.equal(contract.validateMoneyEvidence({ evidenceId:"ev1", kind:"synthetic", rail:"generic", outcome:"LANDED", observedAt:100, source:"test", intentId:"i1", amount:"" }).ok, false);
+  assert.equal(contract.validateIntentBinding({ intentId:"i1", amount:10, asset:"USDC", payee:"0xpay" }).ok, false);
+  assert.equal(contract.validateAuthorization({ authorizationId:"a1", intentId:"i1", validUntil:2000, amount:10, asset:"USDC", payee:"0xpay" }).ok, false);
+  assert.equal(contract.validateMoneyEvidence({ evidenceId:"ev1", kind:"synthetic", rail:"generic", outcome:"LANDED", observedAt:100, source:"test", intentId:"i1", amount:10 }).ok, false);
+
+  // Binding still fails closed on amount drift between valid canonical strings.
+  const intent = { intentId:"i1", amount:"10.00", asset:"USDC", payee:"0xpay", rail:"base" };
+  const bad = { authorizationId:"a1", intentId:"i1", validUntil:2000, amount:"99.00", asset:"USDC", payee:"0xpay" };
+  const r = contract.checkIntentAuthorizationBinding(intent, bad);
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some(e => e.code === "BINDING_AMOUNT_MISMATCH"));
+});
